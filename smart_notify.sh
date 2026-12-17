@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# نظام إشعارات ذكي حقيقي لـ TermuxDroid Gateway:
+# نظام إشعارات ذكي لـ TermuxDroid Gateway بأسلوب Mr. Robot:
 # - ساعات هدوء فعلية من 00:00 إلى 07:00 (تُصمّت غير الحرج فقط وتُبقي critical مفعّلاً)
 # - فترة تهدئة (Cooldown) فعلية 300 ثانية (5 دقائق) لكل وسم (TAG) لتجنب الإغراق
-# - الإشعارات العادية (info / warning) تبقى نشطة في بقية أوقات اليوم
+# - نطق صوتي محاكٍ لأسلوب Mr. Robot (إيقاع أبطأ، طبقة أخفض، وتأثير صدى/تردد اختياري على الهاتف)
 
 LEVEL="${1:-info}"
 TITLE="${2:-TermuxDroid Gateway}"
@@ -41,12 +41,12 @@ fi
 case "$LEVEL" in
   critical)
     PRIO="max"
-    VIB="500,200,500,200,500"
+    VIB="600,150,600,150,600"
     PREFIX="🚨 "
     ;;
   warning)
     PRIO="high"
-    VIB="250,150,250"
+    VIB="300,150,300"
     PREFIX="⚠️ "
     ;;
   silent)
@@ -56,7 +56,7 @@ case "$LEVEL" in
     ;;
   *)
     PRIO="default"
-    VIB="120"
+    VIB="140"
     PREFIX="ℹ️ "
     ;;
 esac
@@ -68,6 +68,24 @@ esac
 
 echo "$NOW" > "$STAMP_FILE"
 
+build_mrrobot_voice_cmd() {
+  local raw_text="$1"
+  local clean_text
+  clean_text=$(printf '%s' "$raw_text" | tr -d "'\"" | tr -s ' ')
+  # إعداد صوت أبطأ وأعمق بنبرة هادئة شبيهة بأسلوب Mr. Robot + معالجة صوتية عبر sox إذا توفرت
+  cat << VOICE_EOF
+termux-tts-speak -r 0.82 -p 0.72 "$clean_text" >/dev/null 2>&1 || termux-tts-speak "$clean_text" >/dev/null 2>&1 || true
+if command -v sox >/dev/null 2>&1 && command -v termux-tts-speak >/dev/null 2>&1; then
+  TMP_WAV="\$HOME/.mrrobot_voice.wav"
+  TMP_FX="\$HOME/.mrrobot_voice_fx.wav"
+  termux-tts-speak -r 0.80 -p 0.70 -f "\$TMP_WAV" "$clean_text" >/dev/null 2>&1 && \
+  sox "\$TMP_WAV" "\$TMP_FX" pitch -220 tempo 0.90 reverb 25 50 50 >/dev/null 2>&1 && \
+  play -q "\$TMP_FX" >/dev/null 2>&1 || true
+  rm -f "\$TMP_WAV" "\$TMP_FX" >/dev/null 2>&1 || true
+fi
+VOICE_EOF
+}
+
 if command -v termux-notification >/dev/null 2>&1; then
   if [ "$LEVEL" = "silent" ]; then
     termux-notification -t "$FULL_TITLE" -c "$MSG" --priority min --id "$SAFE_TAG" >/dev/null 2>&1 || true
@@ -76,9 +94,8 @@ if command -v termux-notification >/dev/null 2>&1; then
   fi
 
   if [ "$SPEAK" = "always" ] || { [ "$SPEAK" = "auto" ] && [ "$LEVEL" = "critical" ]; }; then
-    if command -v termux-tts-speak >/dev/null 2>&1; then
-      termux-tts-speak "$MSG" >/dev/null 2>&1 || true
-    fi
+    VOICE_SCRIPT=$(build_mrrobot_voice_cmd "$MSG")
+    eval "$VOICE_SCRIPT"
   fi
 else
   PHONE_IP="100.71.171.94"
@@ -93,7 +110,8 @@ else
   fi
 
   if [ "$SPEAK" = "always" ] || { [ "$SPEAK" = "auto" ] && [ "$LEVEL" = "critical" ]; }; then
-    REMOTE_CMD="$REMOTE_CMD; termux-tts-speak '$SAFE_M' >/dev/null 2>&1 || true"
+    VOICE_SCRIPT=$(build_mrrobot_voice_cmd "$SAFE_M")
+    REMOTE_CMD="$REMOTE_CMD; $VOICE_SCRIPT"
   fi
 
   ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o BatchMode=yes \
