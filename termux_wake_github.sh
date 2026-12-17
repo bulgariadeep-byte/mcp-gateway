@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# سكربت مطور داخل Termux لإبقاء الـ Codespace وخدمة SSH مستيقظين ذاتياً
+# سكربت مطور داخل Termux لإبقاء الـ Codespace وخدمة SSH مستيقظين ذاتياً مع إشعارات ذكية
 
 REPO="bulgariadeep-byte/mcp-gateway"
 CODESPACE_NAME="codespaces-bca150"
@@ -7,6 +7,7 @@ FUNNEL_URL="https://codespaces-bca150.tail9d9054.ts.net"
 INTERVAL=300
 STATE_FILE="$HOME/.codespace_wake_state"
 LOG_FILE="$HOME/wake_github.log"
+SMART_NOTIFY="$HOME/smart_notify.sh"
 
 [ -f "$HOME/.env" ] && source "$HOME/.env"
 [ -f "$HOME/.github_token" ] && GH_TOKEN=$(cat "$HOME/.github_token")
@@ -17,9 +18,16 @@ log_msg() {
 }
 
 notify_local() {
-  local title="$1"
-  local msg="$2"
-  termux-notification -t "$title" -c "$msg" --priority high --vibrate 250,150,250 >/dev/null 2>&1 || true
+  local level="$1"
+  local title="$2"
+  local msg="$3"
+  local tag="$4"
+  local speak="${5:-auto}"
+  if [ -x "$SMART_NOTIFY" ]; then
+    "$SMART_NOTIFY" "$level" "$title" "$msg" "$tag" "$speak"
+  else
+    termux-notification -t "$title" -c "$msg" --priority high --vibrate 250,150,250 >/dev/null 2>&1 || true
+  fi
 }
 
 ensure_local_sshd() {
@@ -53,21 +61,21 @@ check_and_keep_alive() {
   if [ "$code" = "502" ] || [ "$code" = "000" ] || [ "$code" -ge 500 ] 2>/dev/null; then
     log_msg "ALERT: Gateway unreachable or 5xx (HTTP $code). Attempting wake..."
     if [ "$prev_state" != "DOWN" ]; then
-      notify_local "⚠️ انقطاع بوابة MCP" "الرابط $CODESPACE_NAME أعطى رمز $code — جارٍ محاولة الإيقاظ"
+      notify_local "critical" "انقطاع بوابة MCP" "الرابط $CODESPACE_NAME أعطى رمز $code — جارٍ محاولة الإيقاظ" "codespace_state" "auto"
     fi
     echo "DOWN" > "$STATE_FILE"
     wake_via_github_api
   else
     log_msg "OK: Gateway reachable (HTTP $code)"
     if [ "$prev_state" = "DOWN" ]; then
-      notify_local "✅ عادت بوابة MCP" "تمت استعادة اتصال $CODESPACE_NAME بنجاح (HTTP $code)"
+      notify_local "info" "عادت بوابة MCP" "تمت استعادة اتصال $CODESPACE_NAME بنجاح (HTTP $code)" "codespace_state" "never"
     fi
     echo "UP" > "$STATE_FILE"
   fi
 }
 
 termux-wake-lock 2>/dev/null || true
-log_msg "Started TermuxDroid Keep-Alive v3 for $CODESPACE_NAME (interval=${INTERVAL}s)"
+log_msg "Started TermuxDroid Keep-Alive v4 (Smart Notifications) for $CODESPACE_NAME (interval=${INTERVAL}s)"
 
 while true; do
   check_and_keep_alive

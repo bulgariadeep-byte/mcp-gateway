@@ -2,14 +2,17 @@
 PHONE_IP="100.71.171.94"
 PHONE_PORT="8022"
 STATE_FILE="/tmp/phone_link_state"
+SMART_NOTIFY="/workspaces/mcp-gateway/smart_notify.sh"
 
-notify_phone() {
-  local title="$1"
-  local msg="$2"
-  ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o BatchMode=yes \
-    -o ConnectTimeout=8 -o ProxyCommand="nc -X 5 -x 127.0.0.1:1055 %h %p" \
-    -p "$PHONE_PORT" "$PHONE_IP" \
-    "termux-notification -t '$title' -c '$msg' --priority high --vibrate 200,100,200" >/dev/null 2>&1 || true
+notify_smart() {
+  local level="$1"
+  local title="$2"
+  local msg="$3"
+  local tag="$4"
+  local speak="${5:-auto}"
+  if [ -x "$SMART_NOTIFY" ]; then
+    "$SMART_NOTIFY" "$level" "$title" "$msg" "$tag" "$speak"
+  fi
 }
 
 while true; do
@@ -21,22 +24,25 @@ while true; do
   if ! pgrep -f "termux_mcp.py" > /dev/null; then
     nohup python3 /workspaces/mcp-gateway/termux_mcp.py > /tmp/mcp.log 2>&1 &
     sleep 3
-    notify_phone "TermuxDroid Gateway" "تم إعادة تشغيل سيرفر MCP تلقائياً ✅"
+    notify_smart "warning" "TermuxDroid Gateway" "تم إعادة تشغيل سيرفر MCP تلقائياً" "mcp_restart" "never"
   fi
 
   if ! tailscale funnel status 2>/dev/null | grep -q "8000"; then
     tailscale funnel --bg 8000 2>/dev/null || sudo tailscale funnel --bg 8000 2>/dev/null || true
-    notify_phone "TermuxDroid Gateway" "تم إعادة تفعيل Tailscale Funnel تلقائياً 🔗"
+    notify_smart "warning" "TermuxDroid Gateway" "تم إعادة تفعيل Tailscale Funnel تلقائياً" "funnel_restart" "never"
   fi
 
   if ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o BatchMode=yes \
       -o ConnectTimeout=6 -o ProxyCommand="nc -X 5 -x 127.0.0.1:1055 %h %p" \
       -p "$PHONE_PORT" "$PHONE_IP" "true" >/dev/null 2>&1; then
     if [ -f "$STATE_FILE" ] && [ "$(cat "$STATE_FILE")" = "DOWN" ]; then
-      notify_phone "TermuxDroid Gateway" "عاد الاتصال بين السحابة وهاتفك بنجاح 🟢"
+      notify_smart "info" "TermuxDroid Gateway" "عاد الاتصال بين السحابة وهاتفك بنجاح" "link_state" "never"
     fi
     echo "UP" > "$STATE_FILE"
   else
+    if [ ! -f "$STATE_FILE" ] || [ "$(cat "$STATE_FILE")" != "DOWN" ]; then
+      notify_smart "critical" "انقطاع الاتصال بالهاتف" "تعذر الوصول إلى Termux عبر Tailscale SSH" "link_state" "auto"
+    fi
     echo "DOWN" > "$STATE_FILE"
   fi
 
