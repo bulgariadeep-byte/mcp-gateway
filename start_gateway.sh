@@ -9,7 +9,8 @@ if ! pgrep -x "tailscaled" > /dev/null; then
   sleep 3
 fi
 
-# 2. تفعيل Tailscale Funnel على المنفذ 8000
+# 2. التأكد من حالة Tailscale وتفعيل Funnel على المنفذ 8000
+tailscale status >/dev/null 2>&1 || sudo tailscale up >/dev/null 2>&1 || true
 tailscale funnel --bg 8000 2>/dev/null || sudo tailscale funnel --bg 8000 2>/dev/null || true
 
 # 3. تشغيل سيرفر MCP في الخلفية
