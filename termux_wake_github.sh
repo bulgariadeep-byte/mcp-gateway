@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# سكربت مطور داخل Termux لإبقاء الـ Codespace وخدمة SSH مستيقظين ذاتياً مع إشعارات ذكية
+# سكربت مطور داخل Termux v5 لإبقاء الـ Codespace وخدمة SSH مستيقظين ذاتياً مع إشعارات ذكية ومراقبة بطارية
 
 REPO="bulgariadeep-byte/mcp-gateway"
 CODESPACE_NAME="codespaces-bca150"
@@ -8,6 +8,7 @@ INTERVAL=300
 STATE_FILE="$HOME/.codespace_wake_state"
 LOG_FILE="$HOME/wake_github.log"
 SMART_NOTIFY="$HOME/smart_notify.sh"
+LOW_BAT_WARNED_FILE="$HOME/.low_battery_warned"
 
 [ -f "$HOME/.env" ] && source "$HOME/.env"
 [ -f "$HOME/.github_token" ] && GH_TOKEN=$(cat "$HOME/.github_token")
@@ -37,6 +38,21 @@ ensure_local_sshd() {
   fi
 }
 
+check_battery_health() {
+  if command -v termux-battery-status >/dev/null 2>&1; then
+    local pct
+    pct=$(termux-battery-status 2>/dev/null | grep -o '"percentage"[[:space:]]*:[[:space:]]*[0-9]*' | grep -o '[0-9]*' || echo "")
+    if [ -n "$pct" ] && [ "$pct" -le 15 ]; then
+      if [ ! -f "$LOW_BAT_WARNED_FILE" ]; then
+        touch "$LOW_BAT_WARNED_FILE"
+        notify_local "critical" "انخفاض بطارية Redmi 14C" "نسبة البطارية وصلت إلى ${pct}% — يُنصح بتوصيل الشاحن" "low_battery" "auto"
+      fi
+    elif [ -n "$pct" ] && [ "$pct" -gt 20 ]; then
+      rm -f "$LOW_BAT_WARNED_FILE" 2>/dev/null || true
+    fi
+  fi
+}
+
 wake_via_github_api() {
   if [ -n "${GH_TOKEN:-}" ]; then
     local resp
@@ -53,6 +69,8 @@ wake_via_github_api() {
 
 check_and_keep_alive() {
   ensure_local_sshd
+  check_battery_health
+
   local code
   code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 12 "$FUNNEL_URL" || echo "000")
   local prev_state="UNKNOWN"
@@ -75,7 +93,7 @@ check_and_keep_alive() {
 }
 
 termux-wake-lock 2>/dev/null || true
-log_msg "Started TermuxDroid Keep-Alive v4 (Smart Notifications) for $CODESPACE_NAME (interval=${INTERVAL}s)"
+log_msg "Started TermuxDroid Keep-Alive v5 for $CODESPACE_NAME (interval=${INTERVAL}s)"
 
 while true; do
   check_and_keep_alive
