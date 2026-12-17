@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# حارس ذاتي شامل v7: إصلاح تلقائي كامل + مزامنة GitHub مستمرة + إشعارات ذكية
+
 PHONE_IP="100.71.171.94"
 PHONE_PORT="8022"
 STATE_FILE="/tmp/phone_link_state"
@@ -21,43 +23,50 @@ notify_smart() {
   fi
 }
 
-log_wd "Watchdog v5 started."
+log_wd "Watchdog v7 started."
 
 while true; do
   if ! pgrep -x "tailscaled" > /dev/null; then
     sudo nohup tailscaled --tun=userspace-networking --socks5-server=localhost:1055 --outbound-http-proxy-listen=localhost:1055 > /tmp/tailscaled.log 2>&1 &
     sleep 3
-    log_wd "Restarted tailscaled."
+    log_wd "Auto-healed tailscaled."
   fi
 
   if ! pgrep -f "termux_mcp.py" > /dev/null; then
     nohup python3 /workspaces/mcp-gateway/termux_mcp.py > /tmp/mcp.log 2>&1 &
     sleep 3
-    log_wd "Restarted termux_mcp.py."
-    notify_smart "warning" "TermuxDroid Gateway" "تم إعادة تشغيل سيرفر MCP تلقائياً" "mcp_restart" "never"
+    log_wd "Auto-healed termux_mcp.py."
+    notify_smart "warning" "إصلاح تلقائي للبوابة" "أعدت تشغيل سيرفر MCP تلقائياً دون تدخل يدوي" "mcp_restart" "never"
   fi
 
   if ! tailscale funnel status 2>/dev/null | grep -q "8000"; then
     tailscale funnel --bg 8000 2>/dev/null || sudo tailscale funnel --bg 8000 2>/dev/null || true
-    log_wd "Re-enabled tailscale funnel on port 8000."
-    notify_smart "warning" "TermuxDroid Gateway" "تم إعادة تفعيل Tailscale Funnel تلقائياً" "funnel_restart" "never"
+    log_wd "Auto-healed tailscale funnel on port 8000."
+    notify_smart "warning" "إصلاح تلقائي للنفق" "أعدت تفعيل Tailscale Funnel تلقائياً" "funnel_restart" "never"
+  fi
+
+  if [ -x "/workspaces/mcp-gateway/github_auto_sync.sh" ] && ! pgrep -f "github_auto_sync.sh" > /dev/null; then
+    nohup /workspaces/mcp-gateway/github_auto_sync.sh > /tmp/github_auto_sync.log 2>&1 </dev/null >/dev/null &
+    sleep 1
+    log_wd "Auto-healed github_auto_sync.sh."
   fi
 
   if ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o BatchMode=yes \
       -o ConnectTimeout=6 -o ProxyCommand="nc -X 5 -x 127.0.0.1:1055 %h %p" \
-      -p "$PHONE_PORT" "$PHONE_IP" "true" >/dev/null 2>&1; then
+      -p "$PHONE_PORT" "$PHONE_IP" \
+      "pgrep -x sshd >/dev/null || sshd >/dev/null 2>&1; pgrep -f termux_wake_github.sh >/dev/null || nohup ~/termux_wake_github.sh > ~/wake_github.log 2>&1 </dev/null >/dev/null &" >/dev/null 2>&1; then
     if [ -f "$STATE_FILE" ] && [ "$(cat "$STATE_FILE")" = "DOWN" ]; then
-      log_wd "Phone link recovered (UP)."
-      notify_smart "info" "TermuxDroid Gateway" "عاد الاتصال بين السحابة وهاتفك بنجاح" "link_state" "never"
+      log_wd "Phone link and services restored automatically."
+      notify_smart "info" "استعادة الربط التلقائي" "عاد الاتصال بالهاتف وتم تأمين خدمات Termux تلقائياً" "link_state" "never"
     fi
     echo "UP" > "$STATE_FILE"
   else
     if [ ! -f "$STATE_FILE" ] || [ "$(cat "$STATE_FILE")" != "DOWN" ]; then
-      log_wd "Phone link lost (DOWN)."
-      notify_smart "critical" "انقطاع الاتصال بالهاتف" "تعذر الوصول إلى Termux عبر Tailscale SSH" "link_state" "auto"
+      log_wd "Phone link currently unreachable; queuing smart alert."
+      notify_smart "critical" "انقطاع الربط بالهاتف" "تعذر الوصول إلى Redmi 14C مؤقتاً — جارٍ الاستمرار في المراقبة" "link_state" "auto"
     fi
     echo "DOWN" > "$STATE_FILE"
   fi
 
-  sleep 30
+  sleep 25
 done

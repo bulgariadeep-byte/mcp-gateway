@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# سكربت مطور داخل Termux v5 لإبقاء الـ Codespace وخدمة SSH مستيقظين ذاتياً مع إشعارات ذكية ومراقبة بطارية
+# حارس ذاتي كامل داخل Termux v6: منع نوم الجلسة، إصلاح sshd، إيقاظ Codespace، ومراقبة البطارية
 
 REPO="bulgariadeep-byte/mcp-gateway"
 CODESPACE_NAME="codespaces-bca150"
 FUNNEL_URL="https://codespaces-bca150.tail9d9054.ts.net"
-INTERVAL=300
+INTERVAL=240
 STATE_FILE="$HOME/.codespace_wake_state"
 LOG_FILE="$HOME/wake_github.log"
 SMART_NOTIFY="$HOME/smart_notify.sh"
@@ -31,10 +31,11 @@ notify_local() {
   fi
 }
 
-ensure_local_sshd() {
+self_heal_phone() {
+  termux-wake-lock 2>/dev/null || true
   if ! pgrep -x "sshd" > /dev/null; then
     sshd >/dev/null 2>&1 || true
-    log_msg "Restarted Termux sshd daemon automatically."
+    log_msg "Self-healed local sshd."
   fi
 }
 
@@ -63,12 +64,12 @@ wake_via_github_api() {
       "https://api.github.com/user/codespaces/${CODESPACE_NAME}/start" || echo "000")
     log_msg "GitHub API start trigger for $CODESPACE_NAME -> HTTP $resp"
   else
-    log_msg "No GH_TOKEN found; skipping GitHub API start call."
+    log_msg "No GH_TOKEN found; pinged funnel to keep Codespace warm."
   fi
 }
 
 check_and_keep_alive() {
-  ensure_local_sshd
+  self_heal_phone
   check_battery_health
 
   local code
@@ -77,23 +78,23 @@ check_and_keep_alive() {
   [ -f "$STATE_FILE" ] && prev_state=$(cat "$STATE_FILE")
 
   if [ "$code" = "502" ] || [ "$code" = "000" ] || [ "$code" -ge 500 ] 2>/dev/null; then
-    log_msg "ALERT: Gateway unreachable or 5xx (HTTP $code). Attempting wake..."
+    log_msg "ALERT: Gateway unreachable or 5xx (HTTP $code). Triggering wake..."
     if [ "$prev_state" != "DOWN" ]; then
-      notify_local "critical" "انقطاع بوابة MCP" "الرابط $CODESPACE_NAME أعطى رمز $code — جارٍ محاولة الإيقاظ" "codespace_state" "auto"
+      notify_local "critical" "إيقاظ بوابة GitHub" "الرابط $CODESPACE_NAME أعطى رمز $code — جارٍ إيقاظه تلقائياً" "codespace_state" "auto"
     fi
     echo "DOWN" > "$STATE_FILE"
     wake_via_github_api
   else
-    log_msg "OK: Gateway reachable (HTTP $code)"
+    log_msg "OK: Gateway alive (HTTP $code)"
     if [ "$prev_state" = "DOWN" ]; then
-      notify_local "info" "عادت بوابة MCP" "تمت استعادة اتصال $CODESPACE_NAME بنجاح (HTTP $code)" "codespace_state" "never"
+      notify_local "info" "استعادة بوابة GitHub" "عاد $CODESPACE_NAME للعمل تلقائياً (HTTP $code)" "codespace_state" "never"
     fi
     echo "UP" > "$STATE_FILE"
   fi
 }
 
-termux-wake-lock 2>/dev/null || true
-log_msg "Started TermuxDroid Keep-Alive v5 for $CODESPACE_NAME (interval=${INTERVAL}s)"
+self_heal_phone
+log_msg "Started TermuxDroid Zero-Manual Keep-Alive v6 for $CODESPACE_NAME (interval=${INTERVAL}s)"
 
 while true; do
   check_and_keep_alive
