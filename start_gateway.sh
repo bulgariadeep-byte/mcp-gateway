@@ -32,4 +32,8 @@ if [ -f "$REPO_DIR/github_auto_sync.sh" ] && ! pgrep -f "github_auto_sync.sh" > 
   nohup "$REPO_DIR/github_auto_sync.sh" > /tmp/github_auto_sync.log 2>&1 </dev/null >/dev/null &
 fi
 
+if [ -x "$REPO_DIR/phone_exit_node.sh" ]; then
+  "$REPO_DIR/phone_exit_node.sh" start >/dev/null 2>&1 || true
+fi
+
 echo "Gateway startup check completed."

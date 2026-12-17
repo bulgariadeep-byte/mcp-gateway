@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# حارس ذاتي شامل v7: إصلاح تلقائي كامل + مزامنة GitHub مستمرة + إشعارات ذكية
+# حارس ذاتي شامل v8: إصلاح تلقائي + مزامنة GitHub + عقدة خروج الهاتف + إشعارات ذكية
 
 PHONE_IP="100.71.171.94"
 PHONE_PORT="8022"
 STATE_FILE="/tmp/phone_link_state"
 SMART_NOTIFY="/workspaces/mcp-gateway/smart_notify.sh"
+EXIT_NODE_SCRIPT="/workspaces/mcp-gateway/phone_exit_node.sh"
 LOG_FILE="/tmp/watchdog.log"
 
 log_wd() {
@@ -23,7 +24,7 @@ notify_smart() {
   fi
 }
 
-log_wd "Watchdog v7 started."
+log_wd "Watchdog v8 (with Phone Exit Node) started."
 
 while true; do
   if ! pgrep -x "tailscaled" > /dev/null; then
@@ -60,6 +61,10 @@ while true; do
       notify_smart "info" "استعادة الربط التلقائي" "عاد الاتصال بالهاتف وتم تأمين خدمات Termux تلقائياً" "link_state" "never"
     fi
     echo "UP" > "$STATE_FILE"
+
+    if [ -x "$EXIT_NODE_SCRIPT" ]; then
+      "$EXIT_NODE_SCRIPT" start >/dev/null 2>&1 || true
+    fi
   else
     if [ ! -f "$STATE_FILE" ] || [ "$(cat "$STATE_FILE")" != "DOWN" ]; then
       log_wd "Phone link currently unreachable; queuing smart alert."
