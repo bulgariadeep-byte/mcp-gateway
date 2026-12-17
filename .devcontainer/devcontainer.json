@@ -1,0 +1,4 @@
+{
+  "name": "TermuxDroid MCP Gateway",
+  "postStartCommand": "bash /workspaces/mcp-gateway/start_gateway.sh"
+}
