@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# سكربت مطور داخل Termux على الهاتف لإبقاء الـ Codespace مستيقظاً وتنبيهه وإرسال إشعارات ذكية عند التغيير
+# سكربت مطور داخل Termux لإبقاء الـ Codespace وخدمة SSH مستيقظين ذاتياً
 
 REPO="bulgariadeep-byte/mcp-gateway"
 CODESPACE_NAME="codespaces-bca150"
 FUNNEL_URL="https://codespaces-bca150.tail9d9054.ts.net"
-INTERVAL=300 # كل 5 دقائق لتوازن جيد بين الاستقرار وتوفير البطارية
+INTERVAL=300
 STATE_FILE="$HOME/.codespace_wake_state"
 LOG_FILE="$HOME/wake_github.log"
 
@@ -22,6 +22,13 @@ notify_local() {
   termux-notification -t "$title" -c "$msg" --priority high --vibrate 250,150,250 >/dev/null 2>&1 || true
 }
 
+ensure_local_sshd() {
+  if ! pgrep -x "sshd" > /dev/null; then
+    sshd >/dev/null 2>&1 || true
+    log_msg "Restarted Termux sshd daemon automatically."
+  fi
+}
+
 wake_via_github_api() {
   if [ -n "${GH_TOKEN:-}" ]; then
     local resp
@@ -37,12 +44,12 @@ wake_via_github_api() {
 }
 
 check_and_keep_alive() {
+  ensure_local_sshd
   local code
   code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 12 "$FUNNEL_URL" || echo "000")
   local prev_state="UNKNOWN"
   [ -f "$STATE_FILE" ] && prev_state=$(cat "$STATE_FILE")
 
-  # ملاحظة: خادم MCP قد يرد برمز 400/404/405 على GET العادي وهو شغال، بينما 502 أو 000 يعني توقف الخادم أو النفق
   if [ "$code" = "502" ] || [ "$code" = "000" ] || [ "$code" -ge 500 ] 2>/dev/null; then
     log_msg "ALERT: Gateway unreachable or 5xx (HTTP $code). Attempting wake..."
     if [ "$prev_state" != "DOWN" ]; then
@@ -60,7 +67,7 @@ check_and_keep_alive() {
 }
 
 termux-wake-lock 2>/dev/null || true
-log_msg "Started TermuxDroid Keep-Alive v2 for $CODESPACE_NAME (interval=${INTERVAL}s)"
+log_msg "Started TermuxDroid Keep-Alive v3 for $CODESPACE_NAME (interval=${INTERVAL}s)"
 
 while true; do
   check_and_keep_alive
